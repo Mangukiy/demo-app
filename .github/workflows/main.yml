@@ -6,11 +6,49 @@ on:
       - main
 
 jobs:
-  build:
+  build-and-push:
+     runs-on: ubuntu-latest
+     steps:
+       - name: Checkout Code
+         uses: actions/checkout@v4
+
+       - name: Log in to Docker Hub
+         uses: docker/login-action@v3
+         with:
+           username: ${{ secrets.DOCKER_USERNAME }}
+           password: ${{ secrets.DOCKER_PASSWORD }}
+
+       - name: Build and push Docker Image
+         uses: docker/build-push-action@v5
+         with:
+           comtect: .
+           push: true
+           tags: ${{ secrets. DOCKER_USERNAME }}/demo-app:latest
+
+
+
+
+  deploy:
+    needs: build-and-push
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v4
+      - name: SSH to EC2 and Deploy Container
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets. EC2_USERNAME }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script:
+            sudo docker pull ${{ secrets.DOCKER_USERNAME }}/demo-app:latest
+            sudo docker stop demo || true
+            sudo docker rm demo || true
+            sudo docker run -d --name demo -p 8080:80 ${{ secrets.DOCKER_USERNAME }}/demo-app:latest
 
-      - name: build Docker Image
-        run: docker build -t demo-app .
+
+            sleep 3
+            if curl -s -f http://localhost:8080 > /dev/null; then
+              echo "SUCCESS: Container is live and responding!"
+            else
+              echo "FAILURE: Container failed to respond!"
+              exit 1
+            fi
